@@ -8,8 +8,8 @@ import {
 } from "codex-pets-react";
 
 export function Pets() {
-  const SCALE = 0.75; // 宠物缩放比例
   const [showAbout, setShowAbout] = useState(false);
+  const SCALE = 0.75; // 宠物缩放比例 (tater)
   
   const { pet, petDispatch } = usePetController({
     initialState: {
@@ -170,7 +170,7 @@ export function Pets() {
   return (
     <div style={{ cursor: 'default', position: 'relative' }}>
       <PetWidget
-        src="/pets/tater/spritesheet.webp"
+        src="/pets/ikun/spritesheet.webp"
         atlas={codexPetAtlas}
         animation={pet.animation}
         position={pet.position}
