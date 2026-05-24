@@ -1,10 +1,134 @@
 use tauri::Manager;
 use tauri::tray::{TrayIconBuilder};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, Submenu, PredefinedMenuItem};
+use tauri::Emitter;
 
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
+}
+
+#[tauri::command]
+fn move_window_with_animation(
+    window: tauri::Window,
+    app_handle: tauri::AppHandle,
+    delta_x: f64,
+    delta_y: f64,
+) -> Result<String, String> {
+    // 获取当前窗口位置（物理像素坐标）
+    let current_pos = window.outer_position().map_err(|e| e.to_string())?;
+    
+    // 获取显示器信息和窗口尺寸
+    let monitor = window.current_monitor().map_err(|e| e.to_string())?;
+    let window_size = window.outer_size().map_err(|e| e.to_string())?;
+    
+    match monitor {
+        Some(monitor) => {
+            let monitor_size = monitor.size();
+            
+            // 计算新位置（使用物理像素）
+            let mut new_x = current_pos.x as f64 + delta_x;
+            let mut new_y = current_pos.y as f64 + delta_y;
+            
+            // 边界检测 - 确保窗口不会移出屏幕（使用物理像素）
+            let min_x = 0.0;
+            let max_x = monitor_size.width as f64 - window_size.width as f64;
+            let min_y = 0.0;
+            let max_y = monitor_size.height as f64 - window_size.height as f64;
+            
+            // 限制在边界内
+            new_x = new_x.max(min_x).min(max_x);
+            new_y = new_y.max(min_y).min(max_y);
+            
+            // 检查是否真的移动了（如果没有移动，可能是到达边界）
+            let actual_delta_x = new_x - current_pos.x as f64;
+            let actual_delta_y = new_y - current_pos.y as f64;
+            
+            // 设置新位置（使用物理像素坐标）
+            window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                x: new_x as i32,
+                y: new_y as i32,
+            })).map_err(|e| e.to_string())?;
+            
+            // 判断移动方向并确定动画状态
+            let animation = if actual_delta_y < -5.0 {
+                // 向上移动 - 跳跃
+                "jumping"
+            } else if actual_delta_x > 5.0 {
+                // 向右移动 - 向右奔跑
+                "running-right"
+            } else if actual_delta_x < -5.0 {
+                // 向左移动 - 向左奔跑
+                "running-left"
+            } else {
+                // 没有明显移动或向下移动 - 保持空闲
+                "idle"
+            };
+            
+            // 通过事件向前端发送动画状态
+            app_handle.emit("pet-animation-change", animation).map_err(|e| e.to_string())?;
+            
+            Ok(animation.to_string())
+        }
+        None => {
+            // 如果没有检测到显示器，仍然尝试移动但不做边界检测
+            let new_x = current_pos.x as f64 + delta_x;
+            let new_y = current_pos.y as f64 + delta_y;
+            
+            window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                x: new_x as i32,
+                y: new_y as i32,
+            })).map_err(|e| e.to_string())?;
+            
+            let animation = if delta_y < -5.0 {
+                "jumping"
+            } else if delta_x > 5.0 {
+                "running-right"
+            } else if delta_x < -5.0 {
+                "running-left"
+            } else {
+                "idle"
+            };
+            
+            app_handle.emit("pet-animation-change", animation).map_err(|e| e.to_string())?;
+            
+            Ok(animation.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+fn move_to_corner(window: tauri::WebviewWindow, corner: &str) -> Result<(), String> {
+    // 获取主显示器的尺寸
+    let monitor = window.current_monitor().map_err(|e| e.to_string())?;
+    
+    match monitor {
+        Some(monitor) => {
+            let monitor_size = monitor.size();
+            let window_size = window.outer_size().map_err(|e| e.to_string())?;
+            
+            // 根据角落名称计算目标位置
+            let (target_x, target_y) = match corner {
+                "top-left" => (0.0, 0.0),
+                "top-right" => (monitor_size.width as f64 - window_size.width as f64, 0.0),
+                "bottom-left" => (0.0, monitor_size.height as f64 - window_size.height as f64),
+                "bottom-right" => (
+                    monitor_size.width as f64 - window_size.width as f64,
+                    monitor_size.height as f64 - window_size.height as f64,
+                ),
+                _ => return Err(format!("Unknown corner: {}", corner)),
+            };
+            
+            // 设置窗口位置
+            window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                x: target_x as i32,
+                y: target_y as i32,
+            })).map_err(|e| e.to_string())?;
+            
+            Ok(())
+        }
+        None => Err("No monitor found".to_string()),
+    }
 }
 
 #[tauri::command]
@@ -68,26 +192,86 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // 创建移动到角落的子菜单项
+            let move_top_left_i = MenuItem::with_id(app, "move-top-left", "左上角", true, None::<&str>)?;
+            let move_top_right_i = MenuItem::with_id(app, "move-top-right", "右上角", true, None::<&str>)?;
+            let move_bottom_left_i = MenuItem::with_id(app, "move-bottom-left", "左下角", true, None::<&str>)?;
+            let move_bottom_right_i = MenuItem::with_id(app, "move-bottom-right", "右下角", true, None::<&str>)?;
+            
+            // 创建"Move to"子菜单
+            let move_submenu = Submenu::with_items(
+                app,
+                "移动位置",
+                true,
+                &[
+                    &move_top_left_i,
+                    &move_top_right_i,
+                    &move_bottom_left_i,
+                    &move_bottom_right_i,
+                ],
+            )?;
+            
+            // 创建关于菜单项
+            let about_i = MenuItem::with_id(app, "about", "关于程序", true, None::<&str>)?;
+            
+            // 创建分隔线
+            let separator = PredefinedMenuItem::separator(app)?;
+            
             // 创建退出菜单项
-            let quit_i = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&quit_i])?;
+            let quit_i = MenuItem::with_id(app, "quit", "退出应用", true, None::<&str>)?;
+            
+            // 创建主菜单（第一层）
+            let menu = Menu::with_items(app, &[
+                &move_submenu,
+                &about_i,
+                &separator,
+                &quit_i,
+            ])?;
             
             // 创建系统托盘图标
             let _tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
                 .show_menu_on_left_click(true)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "quit" => {
-                        app.exit(0);
+                .on_menu_event(|app, event| {
+                    match event.id.as_ref() {
+                        "quit" => {
+                            app.exit(0);
+                        }
+                        "about" => {
+                            // 显示关于对话框
+                            if let Some(window) = app.get_webview_window("main") {
+                                // 触发前端显示关于对话框
+                                if let Err(e) = window.emit("show-about-dialog", ()) {
+                                    eprintln!("Failed to emit about dialog event: {}", e);
+                                }
+                            }
+                        }
+                        "move-top-left" | "move-top-right" | "move-bottom-left" | "move-bottom-right" => {
+                            // 提取角落名称
+                            let corner = event.id.as_ref().trim_start_matches("move-");
+                            
+                            // 获取主窗口并移动
+                            if let Some(window) = app.get_webview_window("main") {
+                                if let Err(e) = move_to_corner(window, corner) {
+                                    eprintln!("Failed to move window: {}", e);
+                                }
+                            }
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 })
                 .build(app)?;
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet, get_global_mouse_position, start_window_drag, resize_window_to_content])
+        .invoke_handler(tauri::generate_handler![
+            greet, 
+            get_global_mouse_position, 
+            start_window_drag, 
+            resize_window_to_content,
+            move_window_with_animation
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
