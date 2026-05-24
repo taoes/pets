@@ -273,9 +273,28 @@ pub fn run() {
                 &quit_i,
             ])?;
             
+            // 加载自定义猫 emoji 托盘图标
+            let tray_icon = {
+                // 尝试从开发环境源码目录加载猫图标
+                let dev_icon_path = std::path::PathBuf::from("src-tauri/icons/cat_128x128.png");
+                
+                if dev_icon_path.exists() {
+                    match tauri::image::Image::from_path(&dev_icon_path) {
+                        Ok(icon) => icon,
+                        Err(e) => {
+                            eprintln!("Failed to load cat icon from path: {}", e);
+                            app.default_window_icon().unwrap().clone()
+                        }
+                    }
+                } else {
+                    // 如果开发环境路径不存在，使用默认图标
+                    app.default_window_icon().unwrap().clone()
+                }
+            };
+            
             // 创建系统托盘图标
             let _tray = TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(tray_icon)
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| {

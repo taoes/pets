@@ -30,8 +30,8 @@ export function Pets() {
   
   const { pet, petDispatch } = usePetController({
     initialState: {
-      animation: { name: "idle", mode: "loop" },
-      pin: "bottom-right"
+      animation: { name: "thinking", mode: "loop" },
+      pin: "top-right"
     },
     defaultAnimation: "idle",
     waitingAnimation: "waiting",
@@ -316,7 +316,7 @@ export function Pets() {
   return (
     <div style={{ cursor: 'default', position: 'relative' }}>
       <PetWidget
-        src="/pets/ikun/spritesheet.webp"
+        src="/pets/dog/spritesheet.webp"
         atlas={codexPetAtlas}
         animation={pet.animation}
         position={pet.position}

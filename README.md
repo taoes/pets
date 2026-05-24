@@ -9,6 +9,7 @@
 - 🎭 **浮动动画**：宠物带有可爱的上下浮动动画效果
 - 📌 **始终置顶**：宠物窗口始终显示在最前面
 - 🎯 **系统托盘**：可通过系统托盘退出应用
+- 🪟 **跨平台支持**：支持 macOS 和 Windows 系统
 
 ## 技术栈
 
@@ -45,6 +46,19 @@ pnpm tauri build
 ```
 
 构建完成后，可执行文件将位于 `src-tauri/target/release` 目录。
+
+#### 构建 Windows 安装程序
+
+如果你需要在 macOS 上构建 Windows 版本的安装程序，请查看 [WINDOWS_BUILD.md](./WINDOWS_BUILD.md) 获取详细指南。
+
+快速开始:
+```bash
+# 使用 GitHub Actions (推荐)
+git push  # 自动触发 CI/CD 构建
+
+# 或使用本地脚本
+./build-windows.sh help
+```
 
 ### 预览生产版本
 
