@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -7,9 +7,26 @@ import {
   usePetController
 } from "codex-pets-react";
 
+// 可用的动画列表（不包括跑步动画）
+const AVAILABLE_ANIMATIONS = [
+  "thinking",   // 思考
+  "tool",       // 工具使用
+  "waiting",    // 等待
+  "jumping",     // 跳跃
+  "waving",      // 挥手
+  "failed",      // 伤心
+  "review"       // 复盘
+];
+
 export function Pets() {
   const [showAbout, setShowAbout] = useState(false);
-  const SCALE = 0.75; // 宠物缩放比例 (tater)
+  const SCALE = 0.5; // 宠物缩放比例 (tater)
+  
+  // 用于跟踪跑步动画的定时器 ID，避免竞态条件
+  const runningAnimationTimerRef = useRef(null);
+  
+  // 用于跟踪随机动画重置的定时器 ID，避免竞态条件
+  const randomAnimationResetTimerRef = useRef(null);
   
   const { pet, petDispatch } = usePetController({
     initialState: {
@@ -27,6 +44,86 @@ export function Pets() {
       .catch(err => console.error('Failed to resize window:', err));
   }, []);
 
+  // 启动随机动画定时任务
+  useEffect(() => {
+    let isCancelled = false;
+
+    const triggerRandomAnimation = () => {
+      if (isCancelled) return;
+
+      // ✅ 关键修复：清除之前的重置定时器（如果存在）
+      if (randomAnimationResetTimerRef.current) {
+        clearTimeout(randomAnimationResetTimerRef.current);
+        randomAnimationResetTimerRef.current = null;
+      }
+
+      // 随机选择一个动画
+      const randomIndex = Math.floor(Math.random() * AVAILABLE_ANIMATIONS.length);
+      const animation = AVAILABLE_ANIMATIONS[randomIndex];
+      
+      console.log(`触发随机动画: ${animation}`);
+
+      // 根据动画类型决定播放模式
+      if (animation === 'jumping') {
+        // 跳跃动画播放一次后回到 idle
+        petDispatch({
+          type: 'animation.play',
+          animation: 'jumping',
+          mode: 'once',
+          then: 'idle'
+        });
+      } else {
+        // 其他循环动画
+        petDispatch({
+          type: 'animation.set',
+          animation: animation
+        });
+        
+        // 3-8 秒后重置为 idle，保存定时器 ID
+        const resetDelay = Math.floor(Math.random() * 5000) + 3000; // 3000-8000ms
+        randomAnimationResetTimerRef.current = setTimeout(() => {
+          if (!isCancelled) {
+            console.log('重置为 idle 状态');
+            petDispatch({
+              type: 'animation.set',
+              animation: 'idle'
+            });
+            randomAnimationResetTimerRef.current = null;
+          }
+        }, resetDelay);
+      }
+    };
+
+    const scheduleNextAnimation = () => {
+      if (isCancelled) return;
+
+      // 生成随机间隔时间：5-15秒
+      const intervalSeconds = Math.floor(Math.random() * 11) + 5; // 5-15秒
+      const interval = intervalSeconds * 1000;
+      
+      console.log(`下次动画将在 ${intervalSeconds} 秒后触发`);
+      
+      setTimeout(() => {
+        if (!isCancelled) {
+          triggerRandomAnimation();
+          scheduleNextAnimation();
+        }
+      }, interval);
+    };
+
+    // 启动定时任务
+    scheduleNextAnimation();
+
+    // 清理函数
+    return () => {
+      isCancelled = true;
+      // 清理所有定时器
+      if (randomAnimationResetTimerRef.current) {
+        clearTimeout(randomAnimationResetTimerRef.current);
+      }
+    };
+  }, [petDispatch]);
+
   // 监听显示关于对话框的事件
   useEffect(() => {
     const unlisten = listen('show-about-dialog', () => {
@@ -42,6 +139,13 @@ export function Pets() {
   useEffect(() => {
     const unlisten = listen('pet-animation-change', (event) => {
       const animation = event.payload;
+      
+      // 清除之前的跑步动画定时器（如果存在）
+      if (runningAnimationTimerRef.current) {
+        clearTimeout(runningAnimationTimerRef.current);
+        runningAnimationTimerRef.current = null;
+      }
+      
       if (animation === 'jumping') {
         // 跳跃动画播放一次后回到 idle
         petDispatch({
@@ -56,12 +160,14 @@ export function Pets() {
           type: 'animation.set',
           animation: animation
         });
-        // 1秒后回到 idle
-        setTimeout(() => {
+        
+        // 1秒后回到 idle，保存定时器 ID
+        runningAnimationTimerRef.current = setTimeout(() => {
           petDispatch({
             type: 'animation.set',
             animation: 'idle'
           });
+          runningAnimationTimerRef.current = null;
         }, 1000);
       } else {
         petDispatch({
@@ -72,6 +178,10 @@ export function Pets() {
     });
 
     return () => {
+      // 清理定时器
+      if (runningAnimationTimerRef.current) {
+        clearTimeout(runningAnimationTimerRef.current);
+      }
       unlisten.then(fn => fn());
     };
   }, [petDispatch]);
@@ -86,7 +196,43 @@ export function Pets() {
 
       const MOVE_DISTANCE = 20; // 每次移动的像素距离
 
-      // 处理方向键移动
+      // 处理 Ctrl + 方向键：移动到四个角落
+      if ((event.ctrlKey || event.metaKey)) {
+        let corner = null;
+
+        switch (event.key) {
+          case 'ArrowUp':
+            corner = 'top-left';
+            break;
+          case 'ArrowRight':
+            corner = 'top-right';
+            break;
+          case 'ArrowDown':
+            corner = 'bottom-left';
+            break;
+          case 'ArrowLeft':
+            corner = 'bottom-right';
+            break;
+          default:
+            return;
+        }
+
+        event.preventDefault();
+
+        try {
+          // 调用 Rust 命令移动窗口到指定角落
+          await invoke('move_window_with_animation', {
+            deltaX: 0,
+            deltaY: 0,
+            corner: corner
+          });
+        } catch (err) {
+          console.error('Failed to move window to corner:', err);
+        }
+        return;
+      }
+
+      // 处理方向键移动（无 Ctrl）
       if (!event.ctrlKey && !event.metaKey) {
         let deltaX = 0;
         let deltaY = 0;

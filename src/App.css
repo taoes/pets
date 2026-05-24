@@ -21,7 +21,6 @@ html, body, #root {
   user-select: none;
   -webkit-user-select: none;
   cursor: grab;
-  border: 3px solid red;
 }
 
 .app-shell:active {

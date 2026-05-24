@@ -14,7 +14,15 @@ fn move_window_with_animation(
     app_handle: tauri::AppHandle,
     delta_x: f64,
     delta_y: f64,
+    corner: Option<String>,
 ) -> Result<String, String> {
+    // 如果指定了角落，直接移动到该角落
+    if let Some(corner_name) = corner {
+        return move_to_corner_internal(window, app_handle, &corner_name);
+    }
+    
+    // 否则执行常规的增量移动
+    
     // 获取当前窗口位置（物理像素坐标）
     let current_pos = window.outer_position().map_err(|e| e.to_string())?;
     
@@ -94,6 +102,43 @@ fn move_window_with_animation(
             
             Ok(animation.to_string())
         }
+    }
+}
+
+/// 内部函数：移动到角落并触发动画
+fn move_to_corner_internal(window: tauri::Window, app_handle: tauri::AppHandle, corner: &str) -> Result<String, String> {
+    // 获取主显示器的尺寸
+    let monitor = window.current_monitor().map_err(|e| e.to_string())?;
+    
+    match monitor {
+        Some(monitor) => {
+            let monitor_size = monitor.size();
+            let window_size = window.outer_size().map_err(|e| e.to_string())?;
+            
+            // 根据角落名称计算目标位置
+            let (target_x, target_y) = match corner {
+                "top-left" => (0.0, 0.0),
+                "top-right" => (monitor_size.width as f64 - window_size.width as f64, 0.0),
+                "bottom-left" => (0.0, monitor_size.height as f64 - window_size.height as f64),
+                "bottom-right" => (
+                    monitor_size.width as f64 - window_size.width as f64,
+                    monitor_size.height as f64 - window_size.height as f64,
+                ),
+                _ => return Err(format!("Unknown corner: {}", corner)),
+            };
+            
+            // 设置窗口位置
+            window.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                x: target_x as i32,
+                y: target_y as i32,
+            })).map_err(|e| e.to_string())?;
+            
+            // 触发跳跃动画（移动到角落时）
+            app_handle.emit("pet-animation-change", "jumping").map_err(|e| e.to_string())?;
+            
+            Ok("jumping".to_string())
+        }
+        None => Err("No monitor found".to_string()),
     }
 }
 
@@ -192,11 +237,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            // 创建移动到角落的子菜单项
-            let move_top_left_i = MenuItem::with_id(app, "move-top-left", "左上角", true, None::<&str>)?;
-            let move_top_right_i = MenuItem::with_id(app, "move-top-right", "右上角", true, None::<&str>)?;
-            let move_bottom_left_i = MenuItem::with_id(app, "move-bottom-left", "左下角", true, None::<&str>)?;
-            let move_bottom_right_i = MenuItem::with_id(app, "move-bottom-right", "右下角", true, None::<&str>)?;
+            // 创建移动到角落的子菜单项（带快捷键）
+            let move_top_left_i = MenuItem::with_id(app, "move-top-left", "左上角 (Ctrl+↑)", true, Some("Ctrl+Up"))?;
+            let move_top_right_i = MenuItem::with_id(app, "move-top-right", "右上角 (Ctrl+→)", true, Some("Ctrl+Right"))?;
+            let move_bottom_left_i = MenuItem::with_id(app, "move-bottom-left", "左下角 (Ctrl+↓)", true, Some("Ctrl+Down"))?;
+            let move_bottom_right_i = MenuItem::with_id(app, "move-bottom-right", "右下角 (Ctrl+←)", true, Some("Ctrl+Left"))?;
             
             // 创建"Move to"子菜单
             let move_submenu = Submenu::with_items(
